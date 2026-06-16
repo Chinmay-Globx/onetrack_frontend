@@ -101,6 +101,45 @@ function safeDateInputFormat(dt) {
   }
 }
 
+export function getDerivedBidStatusAndOutcome(bid) {
+  const result = (bid.bid_result || '').trim();
+  const resultLower = result.toLowerCase();
+  
+  let status = bid.bid_status || 'ACTIVE';
+  let outcome = bid.bid_outcome || null;
+
+  if (result) {
+    if (resultLower.includes('l1')) {
+      status = 'WON';
+      outcome = 'WON';
+    } else if (
+      resultLower !== 'result pending' &&
+      resultLower !== 'na' &&
+      resultLower !== 'bid in progress'
+    ) {
+      status = 'LOST';
+      outcome = 'LOST';
+    } else {
+      status = 'ACTIVE';
+      outcome = null;
+    }
+  }
+
+  if (bid.workflow_stage === 'WON') {
+    status = 'WON';
+    outcome = 'WON';
+  } else if (bid.workflow_stage === 'LOST') {
+    status = 'LOST';
+    outcome = 'LOST';
+  } else if (bid.workflow_stage === 'CANCELLED') {
+    status = 'CANCELLED';
+    outcome = 'CANCELLED';
+  }
+
+  return { status, outcome };
+}
+
+
 
 // Helper to escape CSV fields correctly according to RFC 4180
 function escapeCSV(val) {
@@ -134,36 +173,46 @@ async function exportToExcel() {
     const detailResults = await Promise.all(detailPromises)
     const enrichedBids = allBids.map((b, idx) => {
       const detailRes = detailResults[idx]
+      let enriched = b
       if (detailRes && detailRes.ok && detailRes.data) {
-        return {
+        enriched = {
           ...b,
           ...detailRes.data,
         }
       }
-      return b
+      const { status, outcome } = getDerivedBidStatusAndOutcome(enriched)
+      return {
+        ...enriched,
+        bid_status: status,
+        bid_outcome: outcome
+      }
     })
 
     // 3. Define headers and rows
     const headers = [
-      'Bid No',
-      'GeM Bid No',
       'Title',
-      'Organization',
-      'Department',
-      'Category',
-      'Portal Source',
-      'Bid Type',
-      'Workflow Stage',
       'Status',
-      'Estimated Value (INR)',
-      'EMD Amount (INR)',
-      'EMD Type',
-      'EMD Exempted',
-      'OEM Required',
+      'Workflow Stage',
+      'Category',
+      'Team',
+      'Bid ID',
+      'Platform',
+      'Department',
+      'Scope Type',
+      'EMD',
+      'EMD Exemption',
+      'BG Rate (%)',
+      'Activity Type',
+      'Target Month',
+      'Start Date',
+      'End Date',
+      'Estimated Value',
       'Tech Eval',
-      'Opening Date',
-      'Closing Date',
-      'Bid Owner',
+      'Submission Status',
+      'Financial Evaluation Status',
+      'PO Received Status',
+      'Result',
+      'Owner',
       'Remarks'
     ]
 
@@ -171,24 +220,28 @@ async function exportToExcel() {
 
     enrichedBids.forEach(b => {
       const row = [
-        b.bid_no ?? '',
-        b.gem_bid_no ?? '',
         b.title ?? '',
-        b.organization_name ?? '',
-        b.department_name ?? '',
-        b.category ?? '',
-        b.portal_source ?? '',
-        b.bid_type ?? '',
-        STAGE_LABELS[b.workflow_stage] ?? b.workflow_stage ?? '',
         b.bid_status ?? '',
-        b.estimated_value !== null && b.estimated_value !== undefined ? String(b.estimated_value) : '',
+        STAGE_LABELS[b.workflow_stage] ?? b.workflow_stage ?? '',
+        b.category ?? '',
+        b.team ?? '',
+        b.gem_bid_no ?? '',
+        b.portal_source ?? '',
+        b.department_name ?? '',
+        b.scope_type ?? '',
         b.emd_amount !== null && b.emd_amount !== undefined ? String(b.emd_amount) : '',
-        b.emd_type ?? '',
         b.emd_exempted ? 'Yes' : 'No',
-        b.oem_required ? 'Yes' : 'No',
-        b.has_tech_eval ? 'Yes' : 'No',
+        b.bg_rate !== null && b.bg_rate !== undefined ? `${b.bg_rate}%` : '',
+        b.activity_type ?? '',
+        b.target_month_date ? new Date(b.target_month_date).toLocaleDateString('en-IN') : '—',
         b.opening_date ? new Date(b.opening_date).toLocaleDateString('en-IN') : '—',
         b.closing_date ? new Date(b.closing_date).toLocaleDateString('en-IN') : '—',
+        b.estimated_value !== null && b.estimated_value !== undefined ? String(b.estimated_value) : '',
+        b.has_tech_eval ? 'Yes' : 'No',
+        b.submission_status ?? '',
+        b.financial_evaluation_status ?? '',
+        b.po_received_status ?? '',
+        b.bid_result ?? '',
         b.bid_owner?.full_name ?? '',
         b.remarks ?? ''
       ]
@@ -287,6 +340,15 @@ export function TendersPage() {
     loadUsers,
   } = useBidStore()
 
+  const effectiveBids = bids.map(bid => {
+    const { status, outcome } = getDerivedBidStatusAndOutcome(bid)
+    return {
+      ...bid,
+      bid_status: status,
+      bid_outcome: outcome
+    }
+  })
+
   // Setup search debouncing to update store's debouncedSearch
   const debouncedSearchVal = useDebounce(searchInput, 300)
   useEffect(() => {
@@ -361,10 +423,10 @@ export function TendersPage() {
     }
 
     let sendValue = value
-    if (field === 'estimated_value' || field === 'emd_amount') {
+    if (field === 'estimated_value' || field === 'emd_amount' || field === 'bg_rate') {
       sendValue = value !== '' ? Number(value) : null
     }
-    if (field === 'opening_date' || field === 'closing_date') {
+    if (field === 'opening_date' || field === 'closing_date' || field === 'target_month_date') {
       sendValue = value ? new Date(value).toISOString() : null
     }
 
@@ -389,9 +451,60 @@ export function TendersPage() {
       remarks:           currentBid.remarks,
       bid_status:        currentBid.bid_status,
       workflow_stage:    currentBid.workflow_stage,
+      team:                        currentBid.team,
+      scope_type:                  currentBid.scope_type,
+      bg_rate:                     currentBid.bg_rate !== null ? Number(currentBid.bg_rate) : null,
+      activity_type:               currentBid.activity_type,
+      target_month_date:           currentBid.target_month_date ? new Date(currentBid.target_month_date).toISOString() : null,
+      excel_bid_status:            currentBid.excel_bid_status,
+      submission_status:           currentBid.submission_status,
+      financial_evaluation_status:  currentBid.financial_evaluation_status,
+      po_received_status:           currentBid.po_received_status,
+      bid_result:                  currentBid.bid_result,
+      bid_outcome:                 currentBid.bid_outcome,
     }
 
     payload[field] = sendValue
+
+    // Derive bid_status and bid_outcome based on the new or current bid_result
+    const finalBidResult = payload.bid_result
+    const finalBidResultStr = (finalBidResult || '').trim()
+    const resultLower = finalBidResultStr.toLowerCase()
+
+    let derivedStatus = payload.bid_status || 'ACTIVE'
+    let derivedOutcome = payload.bid_outcome || null
+
+    if (finalBidResultStr) {
+      if (resultLower.includes('l1')) {
+        derivedStatus = 'WON'
+        derivedOutcome = 'WON'
+      } else if (
+        resultLower !== 'result pending' &&
+        resultLower !== 'na' &&
+        resultLower !== 'bid in progress'
+      ) {
+        derivedStatus = 'LOST'
+        derivedOutcome = 'LOST'
+      } else {
+        derivedStatus = 'ACTIVE'
+        derivedOutcome = null
+      }
+    }
+
+    const finalWorkflowStage = payload.workflow_stage
+    if (finalWorkflowStage === 'WON') {
+      derivedStatus = 'WON'
+      derivedOutcome = 'WON'
+    } else if (finalWorkflowStage === 'LOST') {
+      derivedStatus = 'LOST'
+      derivedOutcome = 'LOST'
+    } else if (finalWorkflowStage === 'CANCELLED') {
+      derivedStatus = 'CANCELLED'
+      derivedOutcome = 'CANCELLED'
+    }
+
+    payload.bid_status = derivedStatus
+    payload.bid_outcome = derivedOutcome
     if (field === 'emd_exempted') {
       if (value) {
         payload.emd_type = 'EXEMPTED'
@@ -505,9 +618,9 @@ export function TendersPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: 'Total Tenders', value: meta.total ?? 0, icon: FileText, color: 'text-blue-600', bg: 'bg-blue-50/50' },
-          { label: 'Active', value: bids.filter(b => b.bid_status === 'ACTIVE').length, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-50/50' },
-          { label: 'Won', value: bids.filter(b => b.bid_status === 'WON').length, icon: CheckCircle2, color: 'text-green-600', bg: 'bg-green-50/50' },
-          { label: 'Lost', value: bids.filter(b => b.bid_status === 'LOST').length, icon: XCircle, color: 'text-red-600', bg: 'bg-red-50/50' },
+          { label: 'Active', value: meta.active_count ?? 0, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-50/50' },
+          { label: 'Won', value: meta.won_count ?? 0, icon: CheckCircle2, color: 'text-green-600', bg: 'bg-green-50/50' },
+          { label: 'Lost', value: meta.lost_count ?? 0, icon: XCircle, color: 'text-red-600', bg: 'bg-red-50/50' },
         ].map((stat) => (
           <motion.div
             key={stat.label}
@@ -651,7 +764,7 @@ export function TendersPage() {
           <p className="text-sm font-medium">{error}</p>
           <Button variant="outline" size="sm" onClick={loadBids}>Retry Query</Button>
         </div>
-      ) : bids.length === 0 ? (
+      ) : effectiveBids.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 gap-3 text-muted-foreground bg-card border border-border rounded-xl">
           <FileText className="size-12 text-muted-foreground/20" />
           <div className="text-center">
@@ -675,7 +788,7 @@ export function TendersPage() {
             /* ── Card Gallery Grid (Default) ── */
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <AnimatePresence initial={false}>
-                {bids.map((bid, i) => {
+                {effectiveBids.map((bid, i) => {
                   const currentStageIdx = STAGES_ORDER.indexOf(bid.workflow_stage)
                   const progressPct = currentStageIdx >= 0 
                     ? ((currentStageIdx + 1) / STAGES_ORDER.length) * 100 
@@ -690,27 +803,27 @@ export function TendersPage() {
                       whileHover={{ y: -3, scale: 1.01 }}
                       onClick={() => hasPermission('bid.view') && navigate(`/dashboard/tenders/${bid.id}`)}
                       className={`group border rounded-xl p-5 shadow-sm hover:shadow-md transition-[border-color,background-color] duration-300 flex flex-col justify-between relative overflow-hidden
-                        ${bid.bid_status === 'CANCELLED' ? 'bg-rose-50/30 border-rose-200/50 dark:bg-rose-950/10 dark:border-rose-900/30 opacity-80' :
-                          bid.bid_status === 'LOST' ? 'bg-red-50/30 border-red-200/50 dark:bg-red-950/10 dark:border-red-900/30 opacity-80' :
-                          bid.bid_status === 'ARCHIVED' ? 'bg-slate-50/30 border-slate-200/50 dark:bg-slate-950/10 dark:border-slate-900/30 opacity-80' :
-                          bid.bid_status === 'WON' ? 'bg-emerald-50/30 border-emerald-200/50 dark:bg-emerald-950/10 dark:border-emerald-900/30' :
+                        ${bid.bid_status === 'CANCELLED' || bid.bid_status === 'CLOSED' ? 'bg-red-50/30 border-red-200/50 dark:bg-red-950/10 dark:border-red-900/30 opacity-80' :
+                          bid.bid_status === 'LOST' ? 'bg-orange-50/30 border-orange-200/50 dark:bg-orange-950/10 dark:border-orange-900/30 opacity-80' :
+                          bid.bid_status === 'WON' ? 'bg-sky-50/30 border-sky-200/50 dark:bg-sky-950/10 dark:border-sky-900/30' :
+                          bid.bid_status === 'ACTIVE' ? 'bg-emerald-50/30 border-emerald-200/50 dark:bg-emerald-950/10 dark:border-emerald-900/30' :
                           'bg-card border-border hover:border-primary/30'}
                         ${hasPermission('bid.view') ? 'cursor-pointer' : ''}`}
                     >
                       {/* Decorative colored top line based on status */}
                       <div className={`absolute top-0 left-0 right-0 h-1 
-                        ${bid.bid_status === 'WON' ? 'bg-emerald-500' :
-                          bid.bid_status === 'CANCELLED' ? 'bg-rose-400' :
-                          bid.bid_status === 'LOST' ? 'bg-rose-500' :
-                          bid.bid_status === 'ARCHIVED' ? 'bg-slate-400' : 'bg-primary'}`} 
+                        ${bid.bid_status === 'WON' ? 'bg-sky-500' :
+                          bid.bid_status === 'CANCELLED' || bid.bid_status === 'CLOSED' ? 'bg-red-500' :
+                          bid.bid_status === 'LOST' ? 'bg-orange-500' :
+                          bid.bid_status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-primary'}`} 
                       />
                       {/* Stamp watermark for terminal status tenders */}
-                      {['CANCELLED', 'ARCHIVED', 'WON', 'LOST'].includes(bid.bid_status) && (
+                      {['CANCELLED', 'CLOSED', 'WON', 'LOST'].includes(bid.bid_status) && (
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10 select-none">
                           <span className={`text-4xl font-black tracking-widest rotate-[-25deg]
-                            ${bid.bid_status === 'WON' ? 'text-emerald-500/10 dark:text-emerald-500/15' :
-                              bid.bid_status === 'CANCELLED' ? 'text-rose-500/10 dark:text-rose-500/15' :
-                              bid.bid_status === 'LOST' ? 'text-red-500/10 dark:text-red-500/15' :
+                            ${bid.bid_status === 'WON' ? 'text-sky-500/10 dark:text-sky-500/15' :
+                              bid.bid_status === 'CANCELLED' || bid.bid_status === 'CLOSED' ? 'text-red-500/10 dark:text-red-500/15' :
+                              bid.bid_status === 'LOST' ? 'text-orange-500/10 dark:text-orange-500/15' :
                               'text-slate-500/10 dark:text-slate-500/15'}`}>
                             {bid.bid_status}
                           </span>
@@ -745,12 +858,12 @@ export function TendersPage() {
                                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
                                 <span className="relative inline-flex rounded-full size-2 bg-emerald-500"></span>
                               </span>
-                            ) : bid.bid_status === 'ARCHIVED' ? (
-                              <span className="size-2 rounded-full bg-slate-400 mt-1 shrink-0" title="Archived" />
                             ) : bid.bid_status === 'WON' ? (
-                              <span className="size-2 rounded-full bg-emerald-500 mt-1 shrink-0" title="Won" />
+                              <span className="size-2 rounded-full bg-sky-500 mt-1 shrink-0" title="Won" />
+                            ) : bid.bid_status === 'LOST' ? (
+                              <span className="size-2 rounded-full bg-orange-500 mt-1 shrink-0" title="Lost" />
                             ) : (
-                              <span className="size-2 rounded-full bg-destructive mt-1 shrink-0" title={bid.bid_status} />
+                              <span className="size-2 rounded-full bg-red-600 mt-1 shrink-0" title={bid.bid_status} />
                             )}
                           </div>
                           {bid.bid_no && (
@@ -820,33 +933,37 @@ export function TendersPage() {
             /* ── Sheet View (Wide Spreadsheet Table) ── */
             <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden w-full">
               <div className="w-full overflow-x-auto overflow-y-hidden">
-                 <table className="min-w-full w-max text-left border-collapse text-xs">
+                <table className="min-w-full w-max text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-muted/40 border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
                       <th className="p-3 border-r border-border min-w-[240px] sticky left-0 bg-[color-mix(in_srgb,var(--muted)_40%,var(--card))] z-20 shadow-[2px_0_8px_-2px_rgba(0,0,0,0.15)]">Tender Title</th>
                       <th className="p-3 border-r border-border min-w-[120px]">Status</th>
                       <th className="p-3 border-r border-border min-w-[180px]">Workflow Stage</th>
-                      <th className="p-3 border-r border-border min-w-[130px]">Estimated Value</th>
-                      <th className="p-3 border-r border-border min-w-[150px]">Closing Date</th>
-                      <th className="p-3 border-r border-border min-w-[140px]">Bid Ref No</th>
-                      <th className="p-3 border-r border-border min-w-[140px]">GeM Bid No</th>
-                      <th className="p-3 border-r border-border min-w-[180px]">Authority / Org</th>
-                      <th className="p-3 border-r border-border min-w-[160px]">Department</th>
-                      <th className="p-3 border-r border-border min-w-[135px]">Portal Source</th>
-                      <th className="p-3 border-r border-border min-w-[120px]">Bid Type</th>
                       <th className="p-3 border-r border-border min-w-[120px]">Category</th>
-                      <th className="p-3 border-r border-border min-w-[120px]">EMD Amount</th>
-                      <th className="p-3 border-r border-border min-w-[120px]">EMD Type</th>
-                      <th className="p-3 border-r border-border min-w-[130px]">EMD Exempted</th>
-                      <th className="p-3 border-r border-border min-w-[120px]">OEM Req</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">Team</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">Bid ID</th>
+                      <th className="p-3 border-r border-border min-w-[135px]">Platform</th>
+                      <th className="p-3 border-r border-border min-w-[180px]">Department</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">Scope Type</th>
+                      <th className="p-3 border-r border-border min-w-[120px]">EMD</th>
+                      <th className="p-3 border-r border-border min-w-[130px]">EMD Exemption</th>
+                      <th className="p-3 border-r border-border min-w-[110px]">BG Rate (%)</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">Activity Type</th>
+                      <th className="p-3 border-r border-border min-w-[150px]">Target Month</th>
+                      <th className="p-3 border-r border-border min-w-[150px]">Start Date</th>
+                      <th className="p-3 border-r border-border min-w-[150px]">End Date</th>
+                      <th className="p-3 border-r border-border min-w-[130px]">Estimated Value</th>
                       <th className="p-3 border-r border-border min-w-[120px]">Tech Eval</th>
-                      <th className="p-3 border-r border-border min-w-[150px]">Opening Date</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">Submission Status</th>
+                      <th className="p-3 border-r border-border min-w-[160px]">Fin Eval Status</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">PO Recv Status</th>
+                      <th className="p-3 border-r border-border min-w-[140px]">Result</th>
                       <th className="p-3 border-r border-border min-w-[130px]">Owner</th>
                       <th className="p-3 min-w-[200px]">Remarks</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {bids.map((bid) => {
+                    {effectiveBids.map((bid) => {
                       const isReadOnly = !sheetEditable || 
                         bid.bid_status === 'ARCHIVED' || 
                         bid.bid_status === 'CANCELLED' || 
@@ -858,450 +975,475 @@ export function TendersPage() {
                           className={`hover:bg-muted/30 transition-colors whitespace-nowrap align-middle group/row
                             ${['CANCELLED', 'ARCHIVED', 'LOST'].includes(bid.bid_status) ? 'text-muted-foreground/85' : ''}`}
                         >
-                        {/* 1. Tender Title */}
-                        <td 
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            if (isReadOnly && hasPermission('bid.view')) {
-                              navigate(`/dashboard/tenders/${bid.id}`)
-                            }
-                          }}
-                          className={`p-3 border-r border-border min-w-[200px] truncate max-w-sm sticky left-0 bg-card group-hover/row:bg-[color-mix(in_srgb,var(--muted)_30%,var(--card))] z-10 shadow-[2px_0_8px_-2px_rgba(0,0,0,0.15)] ${isReadOnly ? 'font-semibold text-foreground hover:text-primary hover:underline cursor-pointer' : ''}`}
-                        >
-                          <div className="flex items-center gap-2.5 w-full">
-                            {bid.bid_status === 'ACTIVE' ? (
-                              <span className="relative flex size-2 shrink-0" title="Active">
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full size-2 bg-emerald-500"></span>
-                              </span>
-                            ) : bid.bid_status === 'ARCHIVED' ? (
-                              <span className="size-2 rounded-full bg-slate-400 shrink-0" title="Archived" />
-                            ) : bid.bid_status === 'WON' ? (
-                              <span className="size-2 rounded-full bg-emerald-500 shrink-0" title="Won" />
-                            ) : (
-                              <span className="size-2 rounded-full bg-destructive shrink-0" title={bid.bid_status} />
-                            )}
+                          {/* 1. Tender Title */}
+                          <td 
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              if (isReadOnly && hasPermission('bid.view')) {
+                                navigate(`/dashboard/tenders/${bid.id}`)
+                              }
+                            }}
+                            className={`p-3 border-r border-border min-w-[240px] truncate max-w-sm sticky left-0 bg-card group-hover/row:bg-[color-mix(in_srgb,var(--muted)_30%,var(--card))] z-10 shadow-[2px_0_8px_-2px_rgba(0,0,0,0.15)] ${isReadOnly ? 'font-semibold text-foreground hover:text-primary hover:underline cursor-pointer' : ''}`}
+                          >
+                            <div className="flex items-center gap-2.5 w-full">
+                              {bid.bid_status === 'ACTIVE' ? (
+                                <span className="relative flex size-2 shrink-0" title="Active">
+                                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                                  <span className="relative inline-flex rounded-full size-2 bg-emerald-500"></span>
+                                </span>
+                              ) : bid.bid_status === 'WON' ? (
+                                <span className="size-2 rounded-full bg-sky-500 shrink-0" title="Won" />
+                              ) : bid.bid_status === 'LOST' ? (
+                                <span className="size-2 rounded-full bg-orange-500 shrink-0" title="Lost" />
+                              ) : (
+                                <span className="size-2 rounded-full bg-red-600 shrink-0" title={bid.bid_status} />
+                              )}
 
+                              {!isReadOnly ? (
+                                <input 
+                                  type="text" 
+                                  value={bid.title || ''} 
+                                  onChange={(e) => handleFieldChangeLocal(bid.id, 'title', e.target.value)} 
+                                  onBlur={(e) => handleFieldSave(bid.id, 'title', e.target.value)}
+                                  onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                  className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground font-semibold rounded"
+                                />
+                              ) : (
+                                <span className="truncate">{bid.title}</span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* 2. Status */}
+                          <td className="p-3 border-r border-border text-center">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider
+                              ${bid.bid_status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/30' :
+                                bid.bid_status === 'WON' ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-400 border border-sky-200/50 dark:border-sky-800/30' :
+                                bid.bid_status === 'LOST' ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/40 dark:text-orange-400 border border-orange-200/50 dark:border-orange-800/30' :
+                                'bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-400 border border-red-200/50 dark:border-red-800/30'}`}>
+                              {bid.bid_status}
+                            </span>
+                          </td>
+
+                          {/* 3. Workflow Stage */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[130px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
+                                    <span>{STAGE_OPTIONS.find(o => o.value === bid.workflow_stage)?.label || bid.workflow_stage || 'Discovered'}</span>
+                                    <ChevronDown className="size-3 text-muted-foreground ml-1" />
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" className="max-h-[300px] overflow-y-auto min-w-[160px]">
+                                  {STAGE_OPTIONS.filter(o => o.value !== '').map((o) => {
+                                    const isCurrent = o.value === bid.workflow_stage
+                                    const allowedNext = STAGE_TRANSITIONS[bid.workflow_stage] ?? []
+                                    const isAllowed = isCurrent || allowedNext.includes(o.value)
+                                    return (
+                                      <DropdownMenuItem 
+                                        key={o.value} 
+                                        disabled={!isAllowed}
+                                        onSelect={() => handleImmediateChangeAndSave(bid.id, 'workflow_stage', o.value)}
+                                        className={`text-xs ${isCurrent ? 'font-semibold text-primary bg-accent/40' : ''}`}
+                                      >
+                                        {o.label}
+                                      </DropdownMenuItem>
+                                    )
+                                  })}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : (
+                              <StageBadge stage={bid.workflow_stage} />
+                            )}
+                          </td>
+
+                          {/* 4. Category */}
+                          <td className="p-3 border-r border-border truncate max-w-xs">
                             {!isReadOnly ? (
                               <input 
                                 type="text" 
-                                value={bid.title || ''} 
-                                onChange={(e) => handleFieldChangeLocal(bid.id, 'title', e.target.value)} 
-                                onBlur={(e) => handleFieldSave(bid.id, 'title', e.target.value)}
+                                value={bid.category || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'category', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'category', e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground font-semibold rounded"
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Category"
                               />
                             ) : (
-                              <span className="truncate">{bid.title}</span>
+                              bid.category ?? '—'
                             )}
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* 2. Status */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[90px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
-                                  <span>{STATUS_OPTIONS.find(o => o.value === bid.bid_status)?.label || bid.bid_status || 'Active'}</span>
-                                  <ChevronDown className="size-3 text-muted-foreground ml-1" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" className="min-w-[120px]">
-                                {STATUS_OPTIONS.filter(o => o.value !== '').map((o) => (
-                                  <DropdownMenuItem 
-                                    key={o.value} 
-                                    onSelect={() => handleImmediateChangeAndSave(bid.id, 'bid_status', o.value)}
-                                    className="text-xs"
-                                  >
-                                    {o.label}
-                                  </DropdownMenuItem>
-                                ))}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : (
-                            <StatusBadge status={bid.bid_status} />
-                          )}
-                        </td>
+                          {/* 5. Team */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.team || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'team', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'team', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Team"
+                              />
+                            ) : (
+                              bid.team ?? '—'
+                            )}
+                          </td>
 
-                        {/* 3. Workflow Stage */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[130px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
-                                  <span>{STAGE_OPTIONS.find(o => o.value === bid.workflow_stage)?.label || bid.workflow_stage || 'Discovered'}</span>
-                                  <ChevronDown className="size-3 text-muted-foreground ml-1" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" className="max-h-[300px] overflow-y-auto min-w-[160px]">
-                                {STAGE_OPTIONS.filter(o => o.value !== '').map((o) => {
-                                  const isCurrent = o.value === bid.workflow_stage
-                                  const allowedNext = STAGE_TRANSITIONS[bid.workflow_stage] ?? []
-                                  const isAllowed = isCurrent || allowedNext.includes(o.value)
-                                  return (
+                          {/* 6. Bid ID (gem_bid_no) */}
+                          <td className="p-3 border-r border-border font-mono text-primary font-medium">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.gem_bid_no || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'gem_bid_no', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'gem_bid_no', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-primary font-medium rounded font-mono"
+                                placeholder="Bid ID"
+                              />
+                            ) : (
+                              bid.gem_bid_no ?? '—'
+                            )}
+                          </td>
+
+                          {/* 7. Platform (portal_source) */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[90px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
+                                    <span>{bid.portal_source || 'Select Portal'}</span>
+                                    <ChevronDown className="size-3 text-muted-foreground ml-1" />
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" className="min-w-[120px]">
+                                  {PORTAL_SOURCES.map((p) => (
                                     <DropdownMenuItem 
-                                      key={o.value} 
-                                      disabled={!isAllowed}
-                                      onSelect={() => handleImmediateChangeAndSave(bid.id, 'workflow_stage', o.value)}
-                                      className={`text-xs ${isCurrent ? 'font-semibold text-primary bg-accent/40' : ''}`}
+                                      key={p} 
+                                      onSelect={() => handleImmediateChangeAndSave(bid.id, 'portal_source', p)}
+                                      className="text-xs"
                                     >
-                                      {o.label}
+                                      {p}
                                     </DropdownMenuItem>
-                                  )
-                                })}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : (
-                            <StageBadge stage={bid.workflow_stage} />
-                          )}
-                        </td>
-
-                        {/* 4. Estimated Value */}
-                        <td className="p-3 border-r border-border font-medium text-foreground">
-                          {!isReadOnly ? (
-                            <input 
-                              type="number" 
-                              value={bid.estimated_value !== undefined && bid.estimated_value !== null ? bid.estimated_value : ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'estimated_value', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'estimated_value', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground font-medium rounded"
-                              placeholder="0"
-                            />
-                          ) : (
-                            formatCurrency(bid.estimated_value)
-                          )}
-                        </td>
-
-                        {/* 5. Closing Date */}
-                        <td className="p-3 border-r border-border text-muted-foreground">
-                          {!isReadOnly ? (
-                            <input 
-                              type="date" 
-                              value={safeDateInputFormat(bid.closing_date)} 
-                              onChange={(e) => handleImmediateChangeAndSave(bid.id, 'closing_date', e.target.value)}
-                              className="bg-transparent border-none text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary p-0.5 rounded"
-                            />
-                          ) : (
-                            formatDate(bid.closing_date)
-                          )}
-                        </td>
-
-                        {/* 6. Bid Ref No */}
-                        <td className="p-3 border-r border-border font-mono">
-                          {!isReadOnly ? (
-                            <input 
-                              type="text" 
-                              value={bid.bid_no || ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'bid_no', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'bid_no', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded font-mono"
-                              placeholder="Ref No"
-                            />
-                          ) : (
-                            bid.bid_no ?? '—'
-                          )}
-                        </td>
-
-                        {/* 7. GeM Bid No */}
-                        <td className="p-3 border-r border-border font-mono text-primary font-medium">
-                          {!isReadOnly ? (
-                            <input 
-                              type="text" 
-                              value={bid.gem_bid_no || ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'gem_bid_no', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'gem_bid_no', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-primary font-medium rounded font-mono"
-                              placeholder="GeM Bid No"
-                            />
-                          ) : (
-                            bid.gem_bid_no ?? '—'
-                          )}
-                        </td>
-
-                        {/* 8. Authority / Org */}
-                        <td className="p-3 border-r border-border truncate max-w-xs">
-                          {!isReadOnly ? (
-                            <input 
-                              type="text" 
-                              value={bid.organization_name || ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'organization_name', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'organization_name', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
-                              placeholder="Organization"
-                            />
-                          ) : (
-                            bid.organization_name ?? '—'
-                          )}
-                        </td>
-
-                        {/* 9. Department */}
-                        <td className="p-3 border-r border-border truncate max-w-xs">
-                          {!isReadOnly ? (
-                            <input 
-                              type="text" 
-                              value={bid.department_name || ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'department_name', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'department_name', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
-                              placeholder="Department"
-                            />
-                          ) : (
-                            bid.department_name ?? '—'
-                          )}
-                        </td>
-
-                        {/* 10. Portal Source */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[90px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
-                                  <span>{bid.portal_source || 'Select Portal'}</span>
-                                  <ChevronDown className="size-3 text-muted-foreground ml-1" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" className="min-w-[120px]">
-                                {PORTAL_SOURCES.map((p) => (
-                                  <DropdownMenuItem 
-                                    key={p} 
-                                    onSelect={() => handleImmediateChangeAndSave(bid.id, 'portal_source', p)}
-                                    className="text-xs"
-                                  >
-                                    {p}
-                                  </DropdownMenuItem>
-                                ))}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : (
-                            bid.portal_source ?? '—'
-                          )}
-                        </td>
-
-                        {/* 11. Bid Type */}
-                        <td className="p-3 border-r border-border text-[10px] font-bold text-muted-foreground">
-                          {!isReadOnly ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-[10px] font-bold text-left min-w-[110px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm uppercase">
-                                  <span>{bid.bid_type ? bid.bid_type.replace('_', ' ') : 'CUSTOM BID'}</span>
-                                  <ChevronDown className="size-3 text-muted-foreground ml-1" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" className="min-w-[130px]">
-                                {BID_TYPES.map((t) => (
-                                  <DropdownMenuItem 
-                                    key={t} 
-                                    onSelect={() => handleImmediateChangeAndSave(bid.id, 'bid_type', t)}
-                                    className="text-xs font-bold"
-                                  >
-                                    {t.replace('_', ' ')}
-                                  </DropdownMenuItem>
-                                ))}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : (
-                            bid.bid_type ?? '—'
-                          )}
-                        </td>
-
-                        {/* 12. Category */}
-                        <td className="p-3 border-r border-border truncate max-w-xs">
-                          {!isReadOnly ? (
-                            <input 
-                              type="text" 
-                              value={bid.category || ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'category', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'category', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
-                              placeholder="Category"
-                            />
-                          ) : (
-                            bid.category ?? '—'
-                          )}
-                        </td>
-
-                        {/* 13. EMD Amount */}
-                        <td className="p-3 border-r border-border font-medium text-foreground">
-                          {!isReadOnly ? (
-                            <input 
-                              type="number" 
-                              value={bid.emd_amount !== undefined && bid.emd_amount !== null ? bid.emd_amount : ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'emd_amount', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'emd_amount', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              disabled={!!bid.emd_exempted}
-                              className={`w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground font-medium rounded ${bid.emd_exempted ? 'text-muted-foreground bg-muted/20 cursor-not-allowed' : ''}`}
-                              placeholder="0"
-                            />
-                          ) : (
-                            formatCurrency(bid.emd_amount)
-                          )}
-                        </td>
-
-                        {/* 14. EMD Type */}
-                        <td className="p-3 border-r border-border text-[10px]">
-                          {!isReadOnly ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-[10px] text-left min-w-[90px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm uppercase">
-                                  <span>{bid.emd_type || 'ONLINE'}</span>
-                                  <ChevronDown className="size-3 text-muted-foreground ml-1" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" className="min-w-[110px]">
-                                {EMD_TYPES.map((t) => (
-                                  <DropdownMenuItem 
-                                    key={t} 
-                                    onSelect={() => handleImmediateChangeAndSave(bid.id, 'emd_type', t)}
-                                    className="text-xs"
-                                  >
-                                    {t}
-                                  </DropdownMenuItem>
-                                ))}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : (
-                            bid.emd_type ?? '—'
-                          )}
-                        </td>
-
-                        {/* 15. EMD Exempted */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <button
-                              onClick={() => handleImmediateChangeAndSave(bid.id, 'emd_exempted', !bid.emd_exempted)}
-                              className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
-                                bid.emd_exempted 
-                                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white' 
-                                  : 'bg-muted hover:bg-muted/80 text-muted-foreground border border-border'
-                              }`}
-                            >
-                              {bid.emd_exempted ? 'Yes' : 'No'}
-                            </button>
-                          ) : (
-                            bid.emd_exempted ? (
-                              <span className="text-emerald-600 font-bold flex items-center gap-0.5"><Check className="size-3.5" /> Yes</span>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             ) : (
-                              <span className="text-muted-foreground">No</span>
-                            )
-                          )}
-                        </td>
+                              bid.portal_source ?? '—'
+                            )}
+                          </td>
 
-                        {/* 16. OEM Req */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <button
-                              onClick={() => handleImmediateChangeAndSave(bid.id, 'oem_required', !bid.oem_required)}
-                              className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
-                                bid.oem_required 
-                                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white' 
-                                  : 'bg-muted hover:bg-muted/80 text-muted-foreground border border-border'
-                              }`}
-                            >
-                              {bid.oem_required ? 'Yes' : 'No'}
-                            </button>
-                          ) : (
-                            bid.oem_required ? (
-                              <span className="text-emerald-600 font-bold flex items-center gap-0.5"><Check className="size-3.5" /> Yes</span>
+                          {/* 8. Department (organization_name) */}
+                          <td className="p-3 border-r border-border truncate max-w-xs">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.organization_name || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'organization_name', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'organization_name', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Department"
+                              />
                             ) : (
-                              <span className="text-muted-foreground">No</span>
-                            )
-                          )}
-                        </td>
+                              bid.organization_name ?? '—'
+                            )}
+                          </td>
 
-                        {/* 17. Tech Eval */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <button
-                              onClick={() => handleImmediateChangeAndSave(bid.id, 'has_tech_eval', !bid.has_tech_eval)}
-                              className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
-                                bid.has_tech_eval 
-                                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white' 
-                                  : 'bg-muted hover:bg-muted/80 text-muted-foreground border border-border'
-                              }`}
-                            >
-                              {bid.has_tech_eval ? 'Yes' : 'No'}
-                            </button>
-                          ) : (
-                            bid.has_tech_eval ? (
-                              <span className="text-emerald-600 font-bold flex items-center gap-0.5"><Check className="size-3.5" /> Yes</span>
+                          {/* 9. Scope Type */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.scope_type || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'scope_type', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'scope_type', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Scope Type"
+                              />
                             ) : (
-                              <span className="text-muted-foreground">No</span>
-                            )
-                          )}
-                        </td>
+                              bid.scope_type ?? '—'
+                            )}
+                          </td>
 
-                        {/* 18. Opening Date */}
-                        <td className="p-3 border-r border-border text-muted-foreground">
-                          {!isReadOnly ? (
-                            <input 
-                              type="date" 
-                              value={safeDateInputFormat(bid.opening_date)} 
-                              onChange={(e) => handleImmediateChangeAndSave(bid.id, 'opening_date', e.target.value)}
-                              className="bg-transparent border-none text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary p-0.5 rounded"
-                            />
-                          ) : (
-                            formatDate(bid.opening_date)
-                          )}
-                        </td>
+                          {/* 10. EMD Amount */}
+                          <td className="p-3 border-r border-border font-medium text-foreground">
+                            {!isReadOnly ? (
+                              <input 
+                                type="number" 
+                                value={bid.emd_amount !== undefined && bid.emd_amount !== null ? bid.emd_amount : ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'emd_amount', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'emd_amount', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                disabled={!!bid.emd_exempted}
+                                className={`w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground font-medium rounded ${bid.emd_exempted ? 'text-muted-foreground bg-muted/20 cursor-not-allowed' : ''}`}
+                                placeholder="0"
+                              />
+                            ) : (
+                              formatCurrency(bid.emd_amount)
+                            )}
+                          </td>
 
-                        {/* 19. Owner */}
-                        <td className="p-3 border-r border-border">
-                          {!isReadOnly ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[120px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
-                                  <span>{bid.bid_owner?.full_name || 'Select Owner'}</span>
-                                  <ChevronDown className="size-3 text-muted-foreground ml-1" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" className="max-h-[200px] overflow-y-auto min-w-[140px]">
-                                <DropdownMenuItem 
-                                  onSelect={() => handleImmediateChangeAndSave(bid.id, 'bid_owner_id', null)}
-                                  className="text-xs text-muted-foreground italic"
-                                >
-                                  Unassigned
-                                </DropdownMenuItem>
-                                {users.map((u) => (
+                          {/* 11. EMD Exempted */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <button
+                                onClick={() => handleImmediateChangeAndSave(bid.id, 'emd_exempted', !bid.emd_exempted)}
+                                className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
+                                  bid.emd_exempted 
+                                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white' 
+                                    : 'bg-muted hover:bg-muted/80 text-muted-foreground border border-border'
+                                }`}
+                              >
+                                {bid.emd_exempted ? 'Yes' : 'No'}
+                              </button>
+                            ) : (
+                              bid.emd_exempted ? (
+                                <span className="text-emerald-600 font-bold flex items-center gap-0.5"><Check className="size-3.5" /> Yes</span>
+                              ) : (
+                                <span className="text-muted-foreground">No</span>
+                              )
+                            )}
+                          </td>
+
+                          {/* 12. BG Rate */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="number"
+                                step="any"
+                                value={bid.bg_rate !== undefined && bid.bg_rate !== null ? bid.bg_rate : ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'bg_rate', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'bg_rate', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="BG Rate"
+                              />
+                            ) : (
+                              bid.bg_rate !== undefined && bid.bg_rate !== null ? `${bid.bg_rate}%` : '—'
+                            )}
+                          </td>
+
+                          {/* 13. Activity Type */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.activity_type || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'activity_type', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'activity_type', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Activity Type"
+                              />
+                            ) : (
+                              bid.activity_type ?? '—'
+                            )}
+                          </td>
+
+                          {/* 14. Target Month Date */}
+                          <td className="p-3 border-r border-border text-muted-foreground">
+                            {!isReadOnly ? (
+                              <input 
+                                type="date" 
+                                value={safeDateInputFormat(bid.target_month_date)} 
+                                onChange={(e) => handleImmediateChangeAndSave(bid.id, 'target_month_date', e.target.value)}
+                                className="bg-transparent border-none text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary p-0.5 rounded"
+                              />
+                            ) : (
+                              formatDate(bid.target_month_date)
+                            )}
+                          </td>
+
+                          {/* 15. Opening Date */}
+                          <td className="p-3 border-r border-border text-muted-foreground">
+                            {!isReadOnly ? (
+                              <input 
+                                type="date" 
+                                value={safeDateInputFormat(bid.opening_date)} 
+                                onChange={(e) => handleImmediateChangeAndSave(bid.id, 'opening_date', e.target.value)}
+                                className="bg-transparent border-none text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary p-0.5 rounded"
+                              />
+                            ) : (
+                              formatDate(bid.opening_date)
+                            )}
+                          </td>
+
+                          {/* 16. Closing Date */}
+                          <td className="p-3 border-r border-border text-muted-foreground">
+                            {!isReadOnly ? (
+                              <input 
+                                type="date" 
+                                value={safeDateInputFormat(bid.closing_date)} 
+                                onChange={(e) => handleImmediateChangeAndSave(bid.id, 'closing_date', e.target.value)}
+                                className="bg-transparent border-none text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary p-0.5 rounded"
+                              />
+                            ) : (
+                              formatDate(bid.closing_date)
+                            )}
+                          </td>
+
+                          {/* 17. Estimated Value */}
+                          <td className="p-3 border-r border-border font-medium text-foreground">
+                            {!isReadOnly ? (
+                              <input 
+                                type="number" 
+                                value={bid.estimated_value !== undefined && bid.estimated_value !== null ? bid.estimated_value : ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'estimated_value', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'estimated_value', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground font-medium rounded"
+                                placeholder="0"
+                              />
+                            ) : (
+                              formatCurrency(bid.estimated_value)
+                            )}
+                          </td>
+
+                          {/* 18. Tech Eval */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <button
+                                onClick={() => handleImmediateChangeAndSave(bid.id, 'has_tech_eval', !bid.has_tech_eval)}
+                                className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
+                                  bid.has_tech_eval 
+                                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white' 
+                                    : 'bg-muted hover:bg-muted/80 text-muted-foreground border border-border'
+                                }`}
+                              >
+                                {bid.has_tech_eval ? 'Yes' : 'No'}
+                              </button>
+                            ) : (
+                              bid.has_tech_eval ? (
+                                <span className="text-emerald-600 font-bold flex items-center gap-0.5"><Check className="size-3.5" /> Yes</span>
+                              ) : (
+                                <span className="text-muted-foreground">No</span>
+                              )
+                            )}
+                          </td>
+
+                          {/* 19. Submission Status */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.submission_status || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'submission_status', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'submission_status', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Submission Status"
+                              />
+                            ) : (
+                              bid.submission_status ?? '—'
+                            )}
+                          </td>
+
+                          {/* 20. Financial Evaluation Status */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.financial_evaluation_status || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'financial_evaluation_status', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'financial_evaluation_status', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Financial Eval Status"
+                              />
+                            ) : (
+                              bid.financial_evaluation_status ?? '—'
+                            )}
+                          </td>
+
+                          {/* 21. PO Received Status */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.po_received_status || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'po_received_status', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'po_received_status', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="PO Received Status"
+                              />
+                            ) : (
+                              bid.po_received_status ?? '—'
+                            )}
+                          </td>
+
+                          {/* 22. Bid Result */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.bid_result || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'bid_result', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'bid_result', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Result"
+                              />
+                            ) : (
+                              bid.bid_result ?? '—'
+                            )}
+                          </td>
+
+                          {/* 23. Owner */}
+                          <td className="p-3 border-r border-border">
+                            {!isReadOnly ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <button className="flex items-center gap-1.5 bg-background hover:bg-muted/50 text-foreground border border-border rounded-md px-2 py-1 text-xs text-left min-w-[120px] justify-between focus:ring-1 focus:ring-primary outline-none transition-all shadow-sm">
+                                    <span>{bid.bid_owner?.full_name || 'Select Owner'}</span>
+                                    <ChevronDown className="size-3 text-muted-foreground ml-1" />
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" className="max-h-[200px] overflow-y-auto min-w-[140px]">
                                   <DropdownMenuItem 
-                                    key={u.id} 
-                                    onSelect={() => handleImmediateChangeAndSave(bid.id, 'bid_owner_id', u.id)}
-                                    className="text-xs"
+                                    onSelect={() => handleImmediateChangeAndSave(bid.id, 'bid_owner_id', null)}
+                                    className="text-xs text-muted-foreground italic"
                                   >
-                                    {u.full_name}
+                                    Unassigned
                                   </DropdownMenuItem>
-                                ))}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : (
-                            bid.bid_owner?.full_name ?? '—'
-                          )}
-                        </td>
+                                  {users.map((u) => (
+                                    <DropdownMenuItem 
+                                      key={u.id} 
+                                      onSelect={() => handleImmediateChangeAndSave(bid.id, 'bid_owner_id', u.id)}
+                                      className="text-xs"
+                                    >
+                                      {u.full_name}
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : (
+                              bid.bid_owner?.full_name ?? '—'
+                            )}
+                          </td>
 
-                        {/* 20. Remarks */}
-                        <td className="p-3 truncate max-w-xs text-muted-foreground" title={bid.remarks}>
-                          {!isReadOnly ? (
-                            <input 
-                              type="text" 
-                              value={bid.remarks || ''} 
-                              onChange={(e) => handleFieldChangeLocal(bid.id, 'remarks', e.target.value)} 
-                              onBlur={(e) => handleFieldSave(bid.id, 'remarks', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-                              className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
-                              placeholder="Remarks"
-                            />
-                          ) : (
-                            bid.remarks ?? '—'
-                          )}
-                        </td>
-                      </tr>
+                          {/* 24. Remarks */}
+                          <td className="p-3 truncate max-w-xs text-muted-foreground" title={bid.remarks}>
+                            {!isReadOnly ? (
+                              <input 
+                                type="text" 
+                                value={bid.remarks || ''} 
+                                onChange={(e) => handleFieldChangeLocal(bid.id, 'remarks', e.target.value)} 
+                                onBlur={(e) => handleFieldSave(bid.id, 'remarks', e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+                                className="w-full bg-transparent border-none focus:outline-none focus:ring-1 focus:ring-primary px-1 py-0.5 text-xs text-foreground rounded"
+                                placeholder="Remarks"
+                              />
+                            ) : (
+                              bid.remarks ?? '—'
+                            )}
+                          </td>
+                        </tr>
                     )
                     })}
                   </tbody>
@@ -1313,7 +1455,7 @@ export function TendersPage() {
       )}
 
       {/* ── Pagination ────────────────────────────────────────────────── */}
-      {!loading && bids.length > 0 && (
+      {!loading && effectiveBids.length > 0 && (
         <div className="flex items-center justify-between px-4 py-3 border border-border bg-card rounded-xl shadow-sm">
           <p className="text-xs text-muted-foreground">
             Showing {((page - 1) * (meta.limit ?? 20)) + 1}–{Math.min(page * (meta.limit ?? 20), meta.total ?? 0)} of {meta.total ?? 0} tenders

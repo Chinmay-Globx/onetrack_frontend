@@ -79,6 +79,15 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
     closing_date:      '',
     bid_owner_id:      '',
     remarks:           '',
+    team:                        '',
+    scope_type:                  '',
+    bg_rate:                     '',
+    activity_type:               '',
+    target_month_date:           '',
+    excel_bid_status:            '',
+    submission_status:           '',
+    financial_evaluation_status:  '',
+    po_received_status:           '',
   })
 
   const [errors, setErrors]   = useState({})
@@ -135,6 +144,15 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
             closing_date:      b.closing_date ? new Date(b.closing_date).toISOString().split('T')[0] : '',
             bid_owner_id:      b.bid_owner?.id || b.bid_owner_id || '',
             remarks:           b.remarks || '',
+            team:                        b.team || '',
+            scope_type:                  b.scope_type || '',
+            bg_rate:                     b.bg_rate !== undefined && b.bg_rate !== null ? String(b.bg_rate) : '',
+            activity_type:               b.activity_type || '',
+            target_month_date:           b.target_month_date ? new Date(b.target_month_date).toISOString().split('T')[0] : '',
+            excel_bid_status:            b.excel_bid_status || '',
+            submission_status:           b.submission_status || '',
+            financial_evaluation_status:  b.financial_evaluation_status || '',
+            po_received_status:           b.po_received_status || '',
           })
         }
       } catch (err) {
@@ -166,6 +184,15 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
         closing_date:      bid.closing_date ? new Date(bid.closing_date).toISOString().split('T')[0] : '',
         bid_owner_id:      bid.bid_owner?.id || bid.bid_owner_id || '',
         remarks:           bid.remarks || '',
+        team:                        bid.team || '',
+        scope_type:                  bid.scope_type || '',
+        bg_rate:                     bid.bg_rate !== undefined && bid.bg_rate !== null ? String(bid.bg_rate) : '',
+        activity_type:               bid.activity_type || '',
+        target_month_date:           bid.target_month_date ? new Date(bid.target_month_date).toISOString().split('T')[0] : '',
+        excel_bid_status:            bid.excel_bid_status || '',
+        submission_status:           bid.submission_status || '',
+        financial_evaluation_status:  bid.financial_evaluation_status || '',
+        po_received_status:           bid.po_received_status || '',
       })
       setErrors({})
       loadFullBid()
@@ -221,8 +248,10 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
         ...form,
         estimated_value: form.estimated_value ? Number(form.estimated_value) : null,
         emd_amount:      form.emd_amount ? Number(form.emd_amount) : null,
+        bg_rate:         form.bg_rate ? Number(form.bg_rate) : null,
         opening_date:    form.opening_date ? new Date(form.opening_date).toISOString() : null,
         closing_date:    form.closing_date ? new Date(form.closing_date).toISOString() : null,
+        target_month_date: form.target_month_date ? new Date(form.target_month_date).toISOString() : null,
       }
 
       const res = await updateBid(bid.id, payload)
@@ -452,6 +481,54 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
                     <Field label="Closing Date">
                       <Input type="date" value={form.closing_date}
                         onChange={(e) => set('closing_date', e.target.value)} className={inputCls()} />
+                    </Field>
+                  </div>
+                </section>
+
+                {/* Excel Tracking Details */}
+                <section>
+                  <div className="flex items-center gap-2 mb-4">
+                    <div className="size-6 rounded-md bg-purple-100 flex items-center justify-center">
+                      <FileText className="size-3.5 text-purple-600" />
+                    </div>
+                    <h3 className="text-sm font-semibold text-foreground">Excel Tracking Details</h3>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Team">
+                      <Input value={form.team} onChange={(e) => set('team', e.target.value)}
+                        placeholder="e.g. Govt Team A" className={inputCls()} />
+                    </Field>
+                    <Field label="Scope Type">
+                      <Input value={form.scope_type} onChange={(e) => set('scope_type', e.target.value)}
+                        placeholder="e.g. Service / Supply" className={inputCls()} />
+                    </Field>
+                    <Field label="BG Rate (%)">
+                      <Input type="number" step="any" value={form.bg_rate} onChange={(e) => set('bg_rate', e.target.value)}
+                        placeholder="e.g. 2.5" className={inputCls()} />
+                    </Field>
+                    <Field label="Activity Type">
+                      <Input value={form.activity_type} onChange={(e) => set('activity_type', e.target.value)}
+                        placeholder="e.g. System Integration" className={inputCls()} />
+                    </Field>
+                    <Field label="Target Month Date">
+                      <Input type="date" value={form.target_month_date}
+                        onChange={(e) => set('target_month_date', e.target.value)} className={inputCls()} />
+                    </Field>
+                    <Field label="Excel Bid Status">
+                      <Input value={form.excel_bid_status} onChange={(e) => set('excel_bid_status', e.target.value)}
+                        placeholder="e.g. Submitted" className={inputCls()} />
+                    </Field>
+                    <Field label="Submission Status">
+                      <Input value={form.submission_status} onChange={(e) => set('submission_status', e.target.value)}
+                        placeholder="e.g. Online Upload" className={inputCls()} />
+                    </Field>
+                    <Field label="Financial Evaluation Status">
+                      <Input value={form.financial_evaluation_status} onChange={(e) => set('financial_evaluation_status', e.target.value)}
+                        placeholder="e.g. Qualified" className={inputCls()} />
+                    </Field>
+                    <Field label="PO Received Status">
+                      <Input value={form.po_received_status} onChange={(e) => set('po_received_status', e.target.value)}
+                        placeholder="e.g. Awaiting PO" className={inputCls()} />
                     </Field>
                   </div>
                 </section>

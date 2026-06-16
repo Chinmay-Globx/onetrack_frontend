@@ -151,14 +151,13 @@ export function OverviewPanel() {
   const [bidStats, setBidStats] = useState({ total:0, active:0, won:0, lost:0 })
 
   useEffect(() => {
-    listBids({ limit:100 }).then(r => {
+    listBids({ limit: 1 }).then(r => {
       if (r.ok) {
-        const all = r.data ?? []
         setBidStats({
-          total:  r.meta?.total ?? all.length,
-          active: all.filter(b=>b.bid_status==='ACTIVE').length,
-          won:    all.filter(b=>b.bid_status==='WON').length,
-          lost:   all.filter(b=>b.bid_status==='LOST').length,
+          total:  r.meta?.total ?? 0,
+          active: r.meta?.active_count ?? 0,
+          won:    r.meta?.won_count ?? 0,
+          lost:   r.meta?.lost_count ?? 0,
         })
       }
     }).catch(()=>{})
