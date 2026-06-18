@@ -194,3 +194,55 @@ export const WORKFLOW_STAGES_ORDERED = [
   'RA_ACTIVE',
   'AWAITING_RESULT',
 ]
+
+// ── Checklists ──────────────────────────────────────────────────────────────
+export async function getChecklists(bidId) {
+  const res = await apiFetch(`${BASE}/bids/${bidId}/checklists`)
+  const data = await res.json()
+  return { ok: res.ok, status: res.status, ...data }
+}
+
+export async function toggleChecklist(bidId, cid, isDone) {
+  const res = await apiFetch(`${BASE}/bids/${bidId}/checklists/${cid}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ is_done: isDone }),
+  })
+  const data = await res.json()
+  return { ok: res.ok, status: res.status, ...data }
+}
+
+export async function addChecklist(bidId, title, sortOrder) {
+  const res = await apiFetch(`${BASE}/bids/${bidId}/checklists`, {
+    method: 'POST',
+    body: JSON.stringify({ title, sort_order: sortOrder }),
+  })
+  const data = await res.json()
+  return { ok: res.ok, status: res.status, ...data }
+}
+
+export async function updateChecklist(bidId, cid, payload) {
+  const res = await apiFetch(`${BASE}/bids/${bidId}/checklists/${cid}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json()
+  return { ok: res.ok, status: res.status, ...data }
+}
+
+export async function deleteChecklist(bidId, cid) {
+  const res = await apiFetch(`${BASE}/bids/${bidId}/checklists/${cid}`, {
+    method: 'DELETE',
+  })
+  const data = await res.json()
+  return { ok: res.ok, status: res.status, ...data }
+}
+
+export async function reorderChecklists(bidId, items) {
+  const res = await apiFetch(`${BASE}/bids/${bidId}/checklists/reorder`, {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
+  })
+  const data = await res.json()
+  return { ok: res.ok, status: res.status, ...data }
+}
+

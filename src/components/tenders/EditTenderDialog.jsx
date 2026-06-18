@@ -88,6 +88,8 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
     submission_status:           '',
     financial_evaluation_status:  '',
     po_received_status:           '',
+    technical_manager_id:        '',
+    bid_result:                  '',
   })
 
   const [errors, setErrors]   = useState({})
@@ -153,6 +155,8 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
             submission_status:           b.submission_status || '',
             financial_evaluation_status:  b.financial_evaluation_status || '',
             po_received_status:           b.po_received_status || '',
+            technical_manager_id:        b.technical_manager?.id || b.technical_manager_id || '',
+            bid_result:                  b.bid_result || '',
           })
         }
       } catch (err) {
@@ -193,6 +197,8 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
         submission_status:           bid.submission_status || '',
         financial_evaluation_status:  bid.financial_evaluation_status || '',
         po_received_status:           bid.po_received_status || '',
+        technical_manager_id:        bid.technical_manager?.id || bid.technical_manager_id || '',
+        bid_result:                  bid.bid_result || '',
       })
       setErrors({})
       loadFullBid()
@@ -252,6 +258,8 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
         opening_date:    form.opening_date ? new Date(form.opening_date).toISOString() : null,
         closing_date:    form.closing_date ? new Date(form.closing_date).toISOString() : null,
         target_month_date: form.target_month_date ? new Date(form.target_month_date).toISOString() : null,
+        technical_manager_id: form.technical_manager_id || null,
+        bid_result: form.bid_result || null,
       }
 
       const res = await updateBid(bid.id, payload)
@@ -535,7 +543,7 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
 
                 {/* Assignment & Remarks */}
                 <section>
-                  <div className="grid grid-cols-1 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Field label="Bid Owner" error={errors.bid_owner_id} required>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild disabled={usersLoading}>
@@ -555,14 +563,57 @@ export function EditTenderDialog({ open, onClose, bid, onUpdated, originX, origi
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </Field>
-                    <Field label="Remarks / Notes">
-                      <Textarea
-                        value={form.remarks}
-                        onChange={(e) => set('remarks', e.target.value)}
-                        placeholder="Any internal notes, OEM preferences, etc."
-                        className="text-sm min-h-[60px]"
-                      />
+
+                    <Field label="Technical Manager">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild disabled={usersLoading}>
+                          <Button variant="outline" size="sm" className="w-full h-8 text-xs font-normal justify-between bg-background text-foreground hover:bg-muted/50 gap-1.5 border-input">
+                            <span>{form.technical_manager_id ? (users.find((u) => u.id === form.technical_manager_id)?.full_name ?? 'Select manager...') : 'Select manager...'}</span>
+                            <ChevronDown className="size-3 text-muted-foreground ml-auto" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent className="max-h-60 overflow-y-auto w-[220px]">
+                          <DropdownMenuLabel>Select Technical Manager</DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {users.map((u) => (
+                            <DropdownMenuItem key={u.id} onSelect={() => set('technical_manager_id', u.id)}>
+                              {u.full_name} (@{u.username})
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </Field>
+
+                    <div className="sm:col-span-2">
+                      <Field label="Bid Result / Outcome">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="outline" size="sm" className="w-full h-8 text-xs font-normal justify-between bg-background border-input text-foreground hover:bg-muted/50 gap-1.5">
+                              <span>{form.bid_result || 'Pending'}</span>
+                              <ChevronDown className="size-3 text-muted-foreground ml-auto" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent className="w-[180px]">
+                            {['Pending', 'Won', 'Lost', 'Result Pending', 'L1'].map((br) => (
+                              <DropdownMenuItem key={br} onSelect={() => set('bid_result', br)}>
+                                {br}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </Field>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <Field label="Remarks / Notes">
+                        <Textarea
+                          value={form.remarks}
+                          onChange={(e) => set('remarks', e.target.value)}
+                          placeholder="Any internal notes, OEM preferences, etc."
+                          className="text-sm min-h-[60px]"
+                        />
+                      </Field>
+                    </div>
                   </div>
                 </section>
                   </>

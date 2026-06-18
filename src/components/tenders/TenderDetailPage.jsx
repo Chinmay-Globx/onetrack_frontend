@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowLeft, Loader2, AlertCircle, Clock, Building2,
-  DollarSign, Users, Plus, ChevronRight, CheckCircle2,
+  DollarSign, Users, Plus, ChevronRight, CheckCircle2, CheckSquare,
   XCircle, Edit2, Save, X, MoreHorizontal, Calendar,
   FileText, Activity, History, UserPlus, Target, ChevronDown,
   Trash2, Trophy, Search, ShieldCheck, Share2, Coins, Eye,
@@ -31,6 +31,7 @@ import {
 } from '../../services/bids'
 import { usePermissions } from '../../hooks/usePermissions'
 import { TaskDashboard } from '../tasks/TaskDashboard'
+import { ChecklistTab } from './ChecklistTab'
 import { listUsers } from '../../services/users'
 import { EditTenderDialog } from './EditTenderDialog'
 
@@ -46,6 +47,13 @@ function fmtMoney(v) {
 }
 
 function StageBadge({ stage }) {
+  if (stage === 'CHECKLIST_UPDATE') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-900/50">
+        Checklist Activity
+      </span>
+    )
+  }
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${STAGE_COLORS[stage] ?? 'bg-gray-100 text-gray-600 border-gray-200'}`}>
       {STAGE_LABELS[stage] ?? stage}
@@ -177,6 +185,7 @@ const STAGE_ICONS = {
   WON:                    Trophy,
   LOST:                   XCircle,
   CANCELLED:              Ban,
+  CHECKLIST_UPDATE:       CheckSquare,
 }
 
 function formatDuration(ms) {
@@ -296,12 +305,23 @@ function StageHistoryTab({ bidId }) {
 
   useEffect(() => {
     getBidStageHistory(bidId).then(r => {
+      let backendData = []
       if (r.ok) {
-        const data = r.data ?? []
-        setHistory(data)
-        if (data.length > 0) {
-          setSelectedIndex(data.length - 1)
-        }
+        backendData = r.data ?? []
+      }
+
+      // Read local checklist events
+      const localHistoryKey = `onetrack_checklist_history_${bidId}`
+      const localEvents = JSON.parse(localStorage.getItem(localHistoryKey) || '[]')
+
+      // Merge and sort chronologically (oldest to newest)
+      const combined = [...backendData, ...localEvents].sort(
+        (a, b) => new Date(a.created_at) - new Date(b.created_at)
+      )
+
+      setHistory(combined)
+      if (combined.length > 0) {
+        setSelectedIndex(combined.length - 1)
       }
       setLoading(false)
     })
@@ -408,7 +428,7 @@ function StageHistoryTab({ bidId }) {
 
                   <div className="flex items-center justify-between mt-2 text-[10px] text-muted-foreground border-t border-border/30 pt-1.5">
                     <span>
-                      By {h.transitioned_by?.full_name || h.transitioned_by?.username || 'System'}
+                      By {h.transitioned_by?.full_name && h.transitioned_by?.full_name !== 'Anonymous' ? h.transitioned_by.full_name : (h.transitioned_by?.username || 'System')}
                     </span>
                     {h.durationMs !== null && (
                       <span className="flex items-center gap-1 font-medium text-primary bg-primary/5 px-1.5 py-0.5 rounded">
@@ -1003,7 +1023,7 @@ export function TenderDetailPage({ bidId: propBidId, onBack: propOnBack }) {
 
   const TABS = [
     { id:'overview', label:'Overview', icon:FileText },
-    { id:'tasks',    label:'Tasks',    icon:CheckCircle2, disabled: ['ARCHIVED', 'CANCELLED', 'WON', 'LOST'].includes(bid.bid_status) },
+    { id:'checklist',label:'Checklist',icon:CheckSquare },
     { id:'history',  label:'Stage History', icon:History },
     { id:'members',  label:'Members',  icon:Users },
   ]
@@ -1170,7 +1190,7 @@ export function TenderDetailPage({ bidId: propBidId, onBack: propOnBack }) {
               <OutcomePanel bid={bid} />
             </div>
           )}
-          {activeTab === 'tasks'   && <TaskDashboard bid={bid}/>}
+          {activeTab === 'checklist' && <ChecklistTab bid={bid} onRefresh={loadBid}/>}
           {activeTab === 'history' && <StageHistoryTab bidId={bid.id}/>}
           {activeTab === 'members' && <MembersTab bid={bid} onRefresh={loadBid}/>}
         </motion.div>
