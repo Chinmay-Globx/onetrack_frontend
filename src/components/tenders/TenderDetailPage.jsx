@@ -1111,8 +1111,9 @@ export function TenderDetailPage({ bidId: propBidId, onBack: propOnBack }) {
           </div>
         </div>
 
-        {/* Stepper */}
+        {/* Stepper (Hidden for now)
         <WorkflowStepper currentStage={bid.workflow_stage}/>
+        */}
 
         {/* Quick meta */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">

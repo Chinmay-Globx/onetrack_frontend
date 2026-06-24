@@ -109,13 +109,14 @@ export function getDerivedBidStatusAndOutcome(bid) {
   let outcome = bid.bid_outcome || null;
 
   if (result) {
-    if (resultLower.includes('l1')) {
+    if (resultLower.includes('l1') || resultLower.includes('won')) {
       status = 'WON';
       outcome = 'WON';
     } else if (
       resultLower !== 'result pending' &&
       resultLower !== 'na' &&
-      resultLower !== 'bid in progress'
+      resultLower !== 'bid in progress' &&
+      resultLower !== 'pending'
     ) {
       status = 'LOST';
       outcome = 'LOST';
@@ -475,13 +476,14 @@ export function TendersPage() {
     let derivedOutcome = payload.bid_outcome || null
 
     if (finalBidResultStr) {
-      if (resultLower.includes('l1')) {
+      if (resultLower.includes('l1') || resultLower.includes('won')) {
         derivedStatus = 'WON'
         derivedOutcome = 'WON'
       } else if (
         resultLower !== 'result pending' &&
         resultLower !== 'na' &&
-        resultLower !== 'bid in progress'
+        resultLower !== 'bid in progress' &&
+        resultLower !== 'pending'
       ) {
         derivedStatus = 'LOST'
         derivedOutcome = 'LOST'
